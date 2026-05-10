@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>餐點分帳邀請</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f5f1e8;
+    --paper-shadow: #e8e0cc;
+    --ink: #1a1714;
+    --ink-soft: #4a443c;
+    --ink-faded: #8a8378;
+    --accent: #c8482e;
+    --accent-soft: #e8a08a;
+    --rule: #2a2520;
+    --highlight: #f0d878;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Noto Serif TC', serif;
+    background: var(--paper);
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(200,72,46,0.04) 0%, transparent 50%),
+      radial-gradient(circle at 80% 70%, rgba(42,37,32,0.03) 0%, transparent 50%);
+    color: var(--ink);
+    min-height: 100vh;
+    padding: 20px 16px 60px;
+    line-height: 1.6;
+  }
+
+  .container {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  /* Header */
+  header {
+    border-bottom: 3px double var(--rule);
+    padding-bottom: 20px;
+    margin-bottom: 28px;
+    position: relative;
+  }
+
+  .masthead {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ink-faded);
+    margin-bottom: 8px;
+  }
+
+  h1 {
+    font-size: clamp(32px, 7vw, 44px);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+
+  .subtitle {
+    font-size: 14px;
+    color: var(--ink-soft);
+    font-style: italic;
+  }
+
+  /* Section */
+  .section {
+    margin-bottom: 28px;
+  }
+
+  .section-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .section-label::before {
+    content: '';
+    width: 24px;
+    height: 1px;
+    background: var(--accent);
+  }
+
+  .section-label .num {
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  /* Textarea */
+  textarea {
+    width: 100%;
+    min-height: 180px;
+    padding: 16px;
+    font-family: 'Noto Serif TC', serif;
+    font-size: 15px;
+    line-height: 1.7;
+    background: rgba(255,255,255,0.5);
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    color: var(--ink);
+    resize: vertical;
+  }
+
+  textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: white;
+  }
+
+  /* Button */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px 24px;
+    background: var(--ink);
+    color: var(--paper);
+    border: none;
+    border-radius: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform 0.15s, background 0.2s;
+  }
+
+  .btn:hover { background: var(--accent); }
+  .btn:active { transform: translateY(1px); }
+  .btn-secondary { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
+  .btn-secondary:hover { background: var(--ink); color: var(--paper); }
+  .btn-block { width: 100%; }
+
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  /* Items grid */
+  .items-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .item-row {
+    display: grid;
+    grid-template-columns: 1fr 110px;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    background: rgba(255,255,255,0.5);
+    border-left: 3px solid var(--ink-faded);
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  .item-row.filled { border-left-color: var(--accent); }
+  .item-row.preset { border-left-color: var(--ink); background: rgba(255,255,255,0.7); }
+
+  .item-name {
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .item-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faded);
+    letter-spacing: 0.05em;
+    margin-top: 2px;
+  }
+
+  .item-row input {
+    padding: 8px 10px;
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    background: white;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    text-align: right;
+    color: var(--ink);
+  }
+
+  .item-row input:focus { outline: none; border-color: var(--accent); }
+  .item-row input:disabled { background: rgba(0,0,0,0.04); color: var(--ink-faded); }
+
+  /* Treat section */
+  .treat-card {
+    padding: 16px;
+    background: rgba(240, 216, 120, 0.15);
+    border: 1px dashed var(--ink-soft);
+    border-radius: 2px;
+  }
+
+  .treat-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .treat-row input {
+    padding: 10px 12px;
+    border: 1px solid var(--rule);
+    background: white;
+    font-family: 'Noto Serif TC', serif;
+    font-size: 14px;
+    border-radius: 2px;
+  }
+
+  .treat-row input:focus { outline: none; border-color: var(--accent); }
+
+  /* Results */
+  .receipt {
+    background: white;
+    padding: 24px 20px;
+    box-shadow: 0 1px 0 var(--paper-shadow), 0 4px 20px rgba(0,0,0,0.06);
+    border: 1px solid var(--paper-shadow);
+    margin-top: 16px;
+  }
+
+  .receipt-header {
+    text-align: center;
+    border-bottom: 1px dashed var(--ink-faded);
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+
+  .receipt-title {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+
+  .receipt-date {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-faded);
+    margin-top: 4px;
+  }
+
+  .person-block {
+    padding: 12px 0;
+    border-bottom: 1px dotted var(--ink-faded);
+  }
+  .person-block:last-child { border-bottom: none; }
+
+  .person-day {
+    margin: 8px 0;
+    padding: 8px 10px;
+    background: rgba(0,0,0,0.02);
+    border-left: 2px solid var(--ink-faded);
+  }
+
+  .person-day-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-soft);
+    margin-bottom: 4px;
+    letter-spacing: 0.05em;
+  }
+
+  .person-day-sub {
+    color: var(--ink-faded);
+    font-size: 10px;
+  }
+
+  .person-summary {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: rgba(200,72,46,0.04);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  .person-summary .diff {
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .person-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 6px;
+  }
+
+  .person-name {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .person-total {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .person-items {
+    font-size: 12px;
+    color: var(--ink-soft);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .person-breakdown {
+    font-size: 11px;
+    color: var(--ink-faded);
+    font-family: 'JetBrains Mono', monospace;
+    margin-top: 4px;
+  }
+
+  .receipt-footer {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 3px double var(--rule);
+    display: flex;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* LINE message box */
+  .line-box {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    white-space: pre-wrap;
+    line-height: 1.6;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+
+  .hidden { display: none; }
+
+  .empty-hint {
+    text-align: center;
+    color: var(--ink-faded);
+    font-style: italic;
+    padding: 20px;
+    font-size: 14px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--ink);
+    color: var(--paper);
+    padding: 12px 20px;
+    border-radius: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition: transform 0.3s;
+    z-index: 100;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* Floating ornament */
+  .ornament {
+    text-align: center;
+    color: var(--ink-faded);
+    font-size: 14px;
+    margin: 24px 0;
+    letter-spacing: 1em;
+  }
+
+  /* Stamp */
+  .stamp {
+    display: inline-block;
+    padding: 4px 8px;
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    transform: rotate(-3deg);
+    margin-left: 8px;
+  }
+
+  @media (max-width: 480px) {
+    .treat-row { grid-template-columns: 1fr; }
+    .item-row { grid-template-columns: 1fr 90px; gap: 8px; padding: 8px 12px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <header>
+    <div class="masthead">
+      <span>SPLIT · BILL · LEDGER</span>
+      <span id="todayDate"></span>
+    </div>
+    <h1>餐點分帳簿</h1>
+    <p class="subtitle">— 把記帳變成一鍵分帳的小工具 —</p>
+  </header>
+
+  <!-- Step 1: Input -->
+  <section class="section">
+    <div class="section-label"><span class="num">01</span>貼上記帳（支援多日）</div>
+    <textarea id="rawInput" placeholder="2026.05.10
+權：豆乾20、雞皮50、甜不辣30
+信：米糕（大）65、時蔬50
+
+2026.05.11
+權：米糕便當135
+信：綜合麵線75
+..."></textarea>
+    <div style="margin-top: 10px;" class="btn-row">
+      <button class="btn" onclick="parseInput()">解析記帳</button>
+      <button class="btn btn-secondary" onclick="loadSample()">載入範例</button>
+      <button class="btn btn-secondary" onclick="clearAll()">清空重來</button>
+    </div>
+  </section>
+
+  <!-- Step 2: Items -->
+  <section class="section hidden" id="itemsSection">
+    <div class="section-label"><span class="num">02</span>品項與單價</div>
+    <p class="subtitle" style="margin-bottom: 12px; font-size: 13px;">記帳中已標價的會自動帶入。沒寫價格的請補上。</p>
+    <div class="items-grid" id="itemsGrid"></div>
+  </section>
+
+  <!-- Step 3: Treat -->
+  <section class="section hidden" id="treatSection">
+    <div class="section-label"><span class="num">03</span>小哥請客？(每日獨立、選填)</div>
+    <div id="treatContainer"></div>
+  </section>
+
+  <!-- Step 4: Calculate -->
+  <section class="section hidden" id="calcSection">
+    <button class="btn btn-block" onclick="calculate()" style="font-size: 14px; padding: 18px;">計算每人金額</button>
+  </section>
+
+  <!-- Result -->
+  <section class="section hidden" id="resultSection">
+    <div class="section-label"><span class="num">04</span>分帳結果（每人卡片可獨立複製）</div>
+    <div class="receipt" id="receipt"></div>
+  </section>
+
+</div>
+
+<div class="toast" id="toast">已複製到剪貼簿</div>
+
+<script>
+  // ============ State ============
+  // dayRecords: [{ date: 'YYYY.MM.DD', people: [{person, items:[{raw,normalized,price}]}] }]
+  let dayRecords = [];
+  // itemPrices: { normalized: price } — global, shared across all days
+  let itemPrices = {};
+
+  // ============ Date display ============
+  const today = new Date();
+  document.getElementById('todayDate').textContent =
+    today.getFullYear() + '.' +
+    String(today.getMonth() + 1).padStart(2, '0') + '.' +
+    String(today.getDate()).padStart(2, '0');
+
+  function todayStr() {
+    return today.getFullYear() + '.' +
+      String(today.getMonth() + 1).padStart(2, '0') + '.' +
+      String(today.getDate()).padStart(2, '0');
+  }
+
+  // ============ Load sample ============
+  function loadSample() {
+    document.getElementById('rawInput').value =
+`2026.05.07
+權：豆乾20、雞皮50、甜不辣30
+信：米糕（大）65、時蔬50、干貝蒸蛋湯70、綜合麵線75、豆乾20、甜不辣30、仙草茶45、仙草凍茶（半微）50
+杰：米糕便當135、決明子麥茶25、綜合麵線75、豆乾20、魷魚60
+伸：豬肉麵線75
+Ｂ：米糕便當135、決明子麥茶25、仙草茶45、仙草奶茶（半微）50、甜不辣30、雞皮50、杏鮑菇40
+三：米糕（大）65、豆皮白菜滷50、綜合麵線75、甜不辣30
+珍：米糕便當135、仙草凍茶（小、無去）50
+雅：米糕（小）50、清麵線55、甜不辣30
+原：麻婆便當135、仙草凍牛奶65`;
+  }
+
+  function clearAll() {
+    document.getElementById('rawInput').value = '';
+    document.getElementById('treatContainer').innerHTML = '';
+    dayRecords = [];
+    itemPrices = {};
+    document.getElementById('itemsSection').classList.add('hidden');
+    document.getElementById('treatSection').classList.add('hidden');
+    document.getElementById('calcSection').classList.add('hidden');
+    document.getElementById('resultSection').classList.add('hidden');
+  }
+
+  // ============ Parsing helpers ============
+  function splitItems(s) {
+    const items = [];
+    let current = '';
+    let depth = 0;
+    for (const ch of s) {
+      if (ch === '(' || ch === '（') {
+        depth++; current += ch;
+      } else if (ch === ')' || ch === '）') {
+        depth--; current += ch;
+      } else if (depth === 0 && (ch === '、' || ch === ',' || ch === '，')) {
+        const t = current.trim();
+        if (t) items.push(t);
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    const t = current.trim();
+    if (t) items.push(t);
+    return items;
+  }
+
+  function normalizeName(rawItem) {
+    let name = rawItem.replace(/\([^)]*\)/g, '').replace(/（[^）]*）/g, '');
+    name = name.replace(/[\d]+$/, '');
+    return name.trim();
+  }
+
+  function extractPrice(rawItem) {
+    const m = rawItem.match(/(\d+)\s*$/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+
+  function extractNote(rawItem) {
+    const m = rawItem.match(/[（(][^）)]*[）)]/);
+    return m ? m[0] : '';
+  }
+
+  // Recognize a "date header" line. Returns YYYY.MM.DD or null.
+  function parseDateLine(line) {
+    const dateRegex = /(\d{4})[.\-\/年](\d{1,2})[.\-\/月](\d{1,2})日?/;
+    const m = line.match(dateRegex);
+    if (!m) return null;
+    // Must not contain a colon (i.e., not a person line that happens to mention a date)
+    if (line.includes('：') || line.includes(':')) return null;
+    return `${m[1]}.${String(m[2]).padStart(2,'0')}.${String(m[3]).padStart(2,'0')}`;
+  }
+
+  // ============ Main parse ============
+  function parseInput() {
+    const text = document.getElementById('rawInput').value.trim();
+    if (!text) {
+      alert('請先貼上記帳內容');
+      return;
+    }
+
+    dayRecords = [];
+    itemPrices = {};
+    const priceConflicts = {};
+
+    // Split text into lines, keeping non-empty
+    const rawLines = text.split(/\n/).map(l => l.trim());
+
+    // Group lines by date header. Lines before any date header go into a "no date" bucket.
+    let currentDate = null;
+    const groups = []; // [{date, lines:[]}]
+    let pendingNoDateLines = [];
+
+    for (const line of rawLines) {
+      if (!line) continue;
+      const dateMatch = parseDateLine(line);
+      if (dateMatch) {
+        // Flush pending no-date lines into a group with null date (resolve later)
+        if (pendingNoDateLines.length > 0) {
+          groups.push({ date: null, lines: pendingNoDateLines });
+          pendingNoDateLines = [];
+        }
+        currentDate = dateMatch;
+        // Start new group
+        groups.push({ date: currentDate, lines: [] });
+      } else {
+        if (currentDate === null) {
+          pendingNoDateLines.push(line);
+        } else {
+          groups[groups.length - 1].lines.push(line);
+        }
+      }
+    }
+    if (pendingNoDateLines.length > 0) {
+      groups.push({ date: null, lines: pendingNoDateLines });
+    }
+
+    // If there's only one group with date=null, assign today.
+    // If there are multiple groups, any null-date group means "before any date header" — also assign today,
+    // but if there's a dated group also present, this is ambiguous. Simplest: also assign today.
+    for (const g of groups) {
+      if (g.date === null) g.date = todayStr();
+    }
+
+    // Merge groups with same date (in case user wrote same date twice)
+    const dateMap = new Map();
+    for (const g of groups) {
+      if (!dateMap.has(g.date)) dateMap.set(g.date, []);
+      dateMap.get(g.date).push(...g.lines);
+    }
+
+    // Sort dates ascending
+    const sortedDates = [...dateMap.keys()].sort();
+
+    // Parse each date's lines into people records (merging same name within same day)
+    for (const date of sortedDates) {
+      const lines = dateMap.get(date);
+      const peopleMap = new Map(); // person -> items[]
+
+      for (const line of lines) {
+        const m = line.match(/^(.+?)[:：](.+)$/);
+        if (!m) continue;
+        const person = m[1].trim();
+        const itemsRaw = m[2].trim();
+        const tokens = splitItems(itemsRaw);
+
+        if (!peopleMap.has(person)) peopleMap.set(person, []);
+        const itemsArr = peopleMap.get(person);
+
+        for (const token of tokens) {
+          const normalized = normalizeName(token);
+          if (!normalized) continue;
+          const price = extractPrice(token);
+          itemsArr.push({ raw: token, normalized, price });
+
+          if (price !== null) {
+            if (!priceConflicts[normalized]) priceConflicts[normalized] = new Set();
+            priceConflicts[normalized].add(price);
+            if (!(normalized in itemPrices)) {
+              itemPrices[normalized] = price;
+            }
+          }
+        }
+      }
+
+      const peopleList = [];
+      for (const [person, items] of peopleMap.entries()) {
+        peopleList.push({ person, items });
+      }
+      dayRecords.push({ date, people: peopleList });
+    }
+
+    // Detect price conflicts
+    const conflicts = [];
+    for (const name in priceConflicts) {
+      if (priceConflicts[name].size > 1) {
+        conflicts.push({ name, prices: [...priceConflicts[name]].sort((a,b)=>a-b) });
+      }
+    }
+    window._priceConflicts = conflicts;
+
+    if (dayRecords.length === 0 || dayRecords.every(d => d.people.length === 0)) {
+      alert('沒解析到任何資料，請檢查格式（每行 "名字：餐點1、餐點2..."）');
+      return;
+    }
+
+    renderItems();
+    renderTreatInputs();
+    document.getElementById('itemsSection').classList.remove('hidden');
+    document.getElementById('treatSection').classList.remove('hidden');
+    document.getElementById('calcSection').classList.remove('hidden');
+    document.getElementById('itemsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // ============ Render items ============
+  function renderItems() {
+    const grid = document.getElementById('itemsGrid');
+    grid.innerHTML = '';
+
+    const conflicts = window._priceConflicts || [];
+    if (conflicts.length > 0) {
+      const banner = document.createElement('div');
+      banner.style.cssText = 'padding:12px 14px;background:rgba(200,72,46,0.08);border-left:3px solid var(--accent);margin-bottom:12px;font-size:13px;line-height:1.6;';
+      let txt = '<strong style="color:var(--accent);font-family:JetBrains Mono,monospace;font-size:11px;letter-spacing:0.1em;">⚠ 發現價格不一致</strong><br>';
+      for (const c of conflicts) {
+        txt += `<span style="color:var(--ink-soft);">「${c.name}」出現多個價格：${c.prices.map(p=>'$'+p).join(' / ')}　→ 採用首次出現的 $${c.prices[0]}，可手動修改</span><br>`;
+      }
+      banner.innerHTML = txt;
+      grid.appendChild(banner);
+    }
+
+    // Collect unique items in order, count occurrences across all days
+    const order = [];
+    const seen = new Set();
+    const counts = {};
+    for (const day of dayRecords) {
+      for (const p of day.people) {
+        for (const it of p.items) {
+          counts[it.normalized] = (counts[it.normalized] || 0) + 1;
+          if (!seen.has(it.normalized)) {
+            seen.add(it.normalized);
+            order.push(it.normalized);
+          }
+        }
+      }
+    }
+
+    for (const name of order) {
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      const presetPrice = itemPrices[name];
+      const isPreset = presetPrice !== undefined;
+      if (isPreset) row.classList.add('preset', 'filled');
+
+      row.innerHTML = `
+        <div>
+          <div class="item-name">${name}</div>
+          <div class="item-meta">${counts[name]} 份 ${isPreset ? '· 已標價' : '· 待輸入'}</div>
+        </div>
+        <input type="number" inputmode="numeric"
+               data-name="${name}"
+               value="${isPreset ? presetPrice : ''}"
+               placeholder="價格"
+               oninput="updatePrice(this)">
+      `;
+      grid.appendChild(row);
+    }
+  }
+
+  function updatePrice(input) {
+    const name = input.dataset.name;
+    const v = input.value.trim();
+    if (v === '') {
+      delete itemPrices[name];
+      input.closest('.item-row').classList.remove('filled');
+    } else {
+      itemPrices[name] = parseInt(v, 10);
+      input.closest('.item-row').classList.add('filled');
+    }
+  }
+
+  // ============ Render treat inputs (one per day) ============
+  function renderTreatInputs() {
+    const container = document.getElementById('treatContainer');
+    container.innerHTML = '';
+
+    if (dayRecords.length === 1) {
+      // Single day — simpler UI
+      const day = dayRecords[0];
+      container.innerHTML = `
+        <div class="treat-card">
+          <input type="number" class="treat-input" data-date="${day.date}"
+                 placeholder="請客金額（沒有就留空）" inputmode="numeric"
+                 style="width:100%;padding:12px 14px;border:1px solid var(--rule);background:white;font-family:'JetBrains Mono',monospace;font-size:15px;border-radius:2px;">
+          <p class="subtitle" style="font-size: 12px; margin-top: 8px;">${day.date} 共 ${day.people.length} 人，平均分配（含小哥），多退少補</p>
+        </div>
+      `;
+    } else {
+      // Multiple days — one card per day
+      for (const day of dayRecords) {
+        const card = document.createElement('div');
+        card.className = 'treat-card';
+        card.style.marginBottom = '10px';
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-family:'JetBrains Mono',monospace;font-size:13px;">${day.date}</strong>
+            <span style="font-size:11px;color:var(--ink-faded);">${day.people.length} 人</span>
+          </div>
+          <input type="number" class="treat-input" data-date="${day.date}"
+                 placeholder="該日請客金額（沒有就留空）" inputmode="numeric"
+                 style="width:100%;padding:10px 12px;border:1px solid var(--rule);background:white;font-family:'JetBrains Mono',monospace;font-size:14px;border-radius:2px;">
+          <p class="subtitle" style="font-size: 11px; margin-top: 6px;">分給當日的 ${day.people.map(p=>p.person).join('、')}</p>
+        `;
+        container.appendChild(card);
+      }
+    }
+  }
+
+  function getTreatAmounts() {
+    // Returns Map: date -> {amount, perPerson}
+    const treatMap = new Map();
+    document.querySelectorAll('.treat-input').forEach(inp => {
+      const date = inp.dataset.date;
+      const v = inp.value.trim();
+      const amount = v ? parseInt(v, 10) : 0;
+      const day = dayRecords.find(d => d.date === date);
+      const peopleCount = day ? day.people.length : 0;
+      const perPerson = (amount > 0 && peopleCount > 0) ? Math.round(amount / peopleCount) : 0;
+      treatMap.set(date, { amount, perPerson });
+    });
+    return treatMap;
+  }
+
+  // ============ Calculate ============
+  function calculate() {
+    // Verify all items have prices
+    const missing = [];
+    for (const day of dayRecords) {
+      for (const p of day.people) {
+        for (const it of p.items) {
+          if (itemPrices[it.normalized] === undefined || isNaN(itemPrices[it.normalized])) {
+            if (!missing.includes(it.normalized)) missing.push(it.normalized);
+          }
+        }
+      }
+    }
+    if (missing.length > 0) {
+      alert('還有品項沒填價格：\n' + missing.join('、'));
+      return;
+    }
+
+    const treatMap = getTreatAmounts();
+
+    // Build per-person aggregated data:
+    // personData: Map(person -> { days: [{date, items, itemsDisplay, subtotal, treatPer}], totals: {subtotal, treat, final} })
+    const personData = new Map();
+
+    for (const day of dayRecords) {
+      const treat = treatMap.get(day.date) || { amount: 0, perPerson: 0 };
+      for (const p of day.people) {
+        const subtotal = p.items.reduce((sum, it) => sum + (itemPrices[it.normalized] || 0), 0);
+        const itemsDisplay = p.items.map(it => {
+          const note = extractNote(it.raw);
+          return `${it.normalized}${note}${itemPrices[it.normalized]}`;
+        }).join('、');
+
+        if (!personData.has(p.person)) {
+          personData.set(p.person, { days: [], totals: { subtotal: 0, treat: 0 } });
+        }
+        const pd = personData.get(p.person);
+        pd.days.push({
+          date: day.date,
+          items: p.items,
+          itemsDisplay,
+          subtotal,
+          treatPer: treat.perPerson
+        });
+        pd.totals.subtotal += subtotal;
+        pd.totals.treat += treat.perPerson;
+      }
+    }
+
+    // Compute final per person
+    const results = [];
+    for (const [person, pd] of personData.entries()) {
+      const final = pd.totals.subtotal - pd.totals.treat;
+      results.push({
+        person,
+        days: pd.days,
+        totalSubtotal: pd.totals.subtotal,
+        totalTreat: pd.totals.treat,
+        final
+      });
+    }
+
+    // Sort by first appearance order across all days
+    const orderMap = new Map();
+    let idx = 0;
+    for (const day of dayRecords) {
+      for (const p of day.people) {
+        if (!orderMap.has(p.person)) {
+          orderMap.set(p.person, idx++);
+        }
+      }
+    }
+    results.sort((a, b) => orderMap.get(a.person) - orderMap.get(b.person));
+
+    renderResult(results, treatMap);
+    document.getElementById('resultSection').classList.remove('hidden');
+    document.getElementById('resultSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // ============ Render result ============
+  function renderResult(results, treatMap) {
+    const receipt = document.getElementById('receipt');
+
+    // Header
+    const dateLabels = dayRecords.map(d => d.date).join(' · ');
+    let html = `
+      <div class="receipt-header">
+        <div class="receipt-title">分 帳 明 細</div>
+        <div class="receipt-date">${dateLabels} · ${results.length} 人</div>
+      </div>
+    `;
+
+    let grandTotal = 0;
+    let payTotal = 0;
+    window._personMessages = [];
+
+    results.forEach((r, idx) => {
+      grandTotal += r.totalSubtotal;
+      payTotal += r.final;
+
+      // Build LINE message: per-day blocks then summary
+      const msgLines = [];
+      r.days.forEach((d, i) => {
+        msgLines.push(d.date);
+        msgLines.push(`${r.person}：${d.itemsDisplay}`);
+        if (i < r.days.length - 1) msgLines.push(''); // blank line between days
+      });
+      msgLines.push('');
+      msgLines.push(`總額:${r.totalSubtotal}`);
+      if (r.totalTreat > 0) {
+        msgLines.push(`請客:${r.totalTreat}`);
+        const diff = r.final;
+        const sign = diff > 0 ? '+' : (diff < 0 ? '-' : '');
+        msgLines.push(`差額:${sign}${Math.abs(diff)}`);
+      }
+      const message = msgLines.join('\n');
+      window._personMessages.push({ person: r.person, message });
+
+      // Display amount
+      const hasTreat = r.totalTreat > 0;
+      let amountDisplay;
+      if (hasTreat) {
+        if (r.final > 0) {
+          amountDisplay = `<span style="color:var(--accent)">+${r.final}</span>`;
+        } else if (r.final < 0) {
+          amountDisplay = `<span style="color:#2a7a4a">-${Math.abs(r.final)}</span>`;
+        } else {
+          amountDisplay = `<span style="color:var(--ink-faded)">0</span>`;
+        }
+      } else {
+        amountDisplay = `${r.totalSubtotal}`;
+      }
+
+      // Per-day breakdown HTML
+      const dayBlocks = r.days.map(d => `
+        <div class="person-day">
+          <div class="person-day-header">${d.date}<span class="person-day-sub">$${d.subtotal}${d.treatPer > 0 ? ` · 請客抵 ${d.treatPer}` : ''}</span></div>
+          <div class="person-items">${d.itemsDisplay}</div>
+        </div>
+      `).join('');
+
+      const summaryHtml = hasTreat ? `
+        <div class="person-summary">
+          <span>總額 ${r.totalSubtotal}</span>
+          <span>請客 ${r.totalTreat}</span>
+          <span class="diff">差額 ${r.final >= 0 ? '+' : '-'}${Math.abs(r.final)}</span>
+        </div>
+      ` : '';
+
+      html += `
+        <div class="person-block">
+          <div class="person-header">
+            <div class="person-name">${r.person}</div>
+            <div class="person-total">$${amountDisplay}</div>
+          </div>
+          ${dayBlocks}
+          ${summaryHtml}
+          <button class="btn person-copy-btn" onclick="copyPersonMessage(${idx})"
+            style="margin-top:10px;padding:8px 14px;font-size:11px;">複製給 ${r.person}</button>
+        </div>
+      `;
+    });
+
+    html += `
+      <div class="receipt-footer">
+        <span>餐點總計</span>
+        <span>$${grandTotal}</span>
+      </div>
+    `;
+
+    let totalTreatAmount = 0;
+    for (const [, t] of treatMap.entries()) totalTreatAmount += t.amount;
+    if (totalTreatAmount > 0) {
+      html += `
+        <div class="receipt-footer" style="border-top: none; padding-top: 4px; font-size: 12px; color: var(--ink-faded);">
+          <span>請客合計 ${totalTreatAmount}</span>
+          <span>實收 $${payTotal}</span>
+        </div>
+      `;
+    }
+
+    receipt.innerHTML = html;
+  }
+
+  function copyPersonMessage(idx) {
+    const entry = window._personMessages[idx];
+    if (!entry) return;
+    const text = entry.message;
+    const showToast = () => {
+      const toast = document.getElementById('toast');
+      toast.textContent = `已複製 ${entry.person} 的訊息`;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 1800);
+    };
+    navigator.clipboard.writeText(text).then(showToast).catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast();
+    });
+  }
+</script>
+
+</body>
+</html>
