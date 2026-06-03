@@ -300,6 +300,28 @@
     color: var(--accent);
   }
 
+  .day-badge {
+    display: inline-block;
+    padding: 2px 6px;
+    font-size: 9px;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.05em;
+    border-radius: 2px;
+    margin-left: 6px;
+    font-weight: 600;
+  }
+  .day-badge-free { background: rgba(42,122,74,0.15); color: #2a7a4a; }
+  .day-badge-covered { background: rgba(200,166,52,0.2); color: #8a6e1f; }
+  .day-badge-pay { background: rgba(200,72,46,0.15); color: var(--accent); }
+
+  .day-detail {
+    margin-top: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faded);
+    letter-spacing: 0.03em;
+  }
+
   .person-header {
     display: flex;
     justify-content: space-between;
@@ -771,7 +793,7 @@
           <input type="number" class="treat-input" data-date="${day.date}"
                  placeholder="請客金額（沒有就留空）" inputmode="numeric"
                  style="width:100%;padding:12px 14px;border:1px solid var(--rule);background:white;font-family:'JetBrains Mono',monospace;font-size:15px;border-radius:2px;">
-          <p class="subtitle" style="font-size: 12px; margin-top: 8px;">${day.date} 共 ${day.people.length} 人，平均分配（含小哥），多退少補</p>
+          <p class="subtitle" style="font-size: 12px; margin-top: 8px;">${day.date} · ${day.people.length} 人。沒超額自動全包；超額則超額者按「迭代平分補貼」自行貼補</p>
         </div>
       `;
     } else {
@@ -811,6 +833,124 @@
   }
 
   // ============ Calculate ============
+  // === 演算法：當天結算 ===
+  // dayPeople: [{person, subtotal, itemsDisplay, items}]
+  // treatBudget: 該日請客總額
+  // 回傳 dayResult: {
+  //   mode: 'A' | 'B' | 'N',  // A=未超額(有剩餘), B=超額(走補貼池), N=無請客
+  //   total: 餐點總額,
+  //   treat: 請客額,
+  //   leftover: 情境A剩餘,
+  //   perQuota: 情境B人均額度,
+  //   pool: 情境B補貼池總額,
+  //   peopleResults: [{person, subtotal, itemsDisplay, status, payable, subsidy, overAmount}]
+  //     status: 'free' | 'contributor' | 'over_covered' | 'over_partial'
+  // }
+  function settleDay(dayPeople, treatBudget) {
+    const n = dayPeople.length;
+    const total = dayPeople.reduce((s, p) => s + p.subtotal, 0);
+
+    // 無請客
+    if (!treatBudget || treatBudget <= 0) {
+      return {
+        mode: 'N',
+        total, treat: 0,
+        peopleResults: dayPeople.map(p => ({
+          person: p.person, subtotal: p.subtotal, itemsDisplay: p.itemsDisplay,
+          status: 'no_treat', payable: p.subtotal, subsidy: 0, overAmount: 0
+        }))
+      };
+    }
+
+    // 情境 A：總額 ≤ 請客額度 → 全免費，剩餘提醒
+    if (total <= treatBudget) {
+      return {
+        mode: 'A',
+        total, treat: treatBudget,
+        leftover: treatBudget - total,
+        peopleResults: dayPeople.map(p => ({
+          person: p.person, subtotal: p.subtotal, itemsDisplay: p.itemsDisplay,
+          status: 'free', payable: 0, subsidy: p.subtotal, overAmount: 0
+        }))
+      };
+    }
+
+    // 情境 B：總額 > 請客額度
+    const perQuota = treatBudget / n;
+
+    // 區分貢獻者 / 持平 / 超額者
+    let pool = 0;
+    const overRemaining = {}; // person -> 還沒補完的超額
+    for (const p of dayPeople) {
+      if (p.subtotal < perQuota) {
+        pool += (perQuota - p.subtotal);
+      } else if (p.subtotal > perQuota) {
+        overRemaining[p.person] = p.subtotal - perQuota;
+      }
+    }
+    const initialPool = pool;
+
+    // 迭代平分
+    const subsidyReceived = {};
+    for (const k of Object.keys(overRemaining)) subsidyReceived[k] = 0;
+
+    let safety = 100;
+    while (pool > 0.0001 && Object.keys(overRemaining).length > 0 && safety-- > 0) {
+      const overPeople = Object.keys(overRemaining);
+      const share = pool / overPeople.length;
+      pool = 0;
+      const next = {};
+      for (const p of overPeople) {
+        const need = overRemaining[p];
+        if (share >= need) {
+          subsidyReceived[p] += need;
+          pool += (share - need);
+        } else {
+          subsidyReceived[p] += share;
+          next[p] = need - share;
+        }
+      }
+      Object.keys(overRemaining).forEach(k => delete overRemaining[k]);
+      Object.assign(overRemaining, next);
+    }
+
+    // 組合結果
+    const peopleResults = dayPeople.map(p => {
+      const s = p.subtotal;
+      if (s <= perQuota) {
+        // 沒超額（含貢獻者跟剛好）
+        return {
+          person: p.person, subtotal: s, itemsDisplay: p.itemsDisplay,
+          status: s < perQuota ? 'contributor' : 'exact',
+          payable: 0,
+          subsidy: 0,  // 貢獻者沒「拿到」補貼，是「貢獻」
+          contributed: Math.max(0, perQuota - s),
+          overAmount: 0
+        };
+      } else {
+        const over = s - perQuota;
+        const sub = subsidyReceived[p.person] || 0;
+        const pay = Math.round(over - sub);
+        return {
+          person: p.person, subtotal: s, itemsDisplay: p.itemsDisplay,
+          status: pay === 0 ? 'over_covered' : 'over_partial',
+          payable: pay,
+          subsidy: Math.round(sub),
+          overAmount: Math.round(over)
+        };
+      }
+    });
+
+    return {
+      mode: 'B',
+      total, treat: treatBudget,
+      perQuota: Math.round(perQuota),
+      pool: Math.round(initialPool),
+      peopleResults
+    };
+  }
+
+  // ============ Calculate ============
   function calculate() {
     // Verify all items have prices
     const missing = [];
@@ -830,67 +970,111 @@
 
     const treatMap = getTreatAmounts();
 
-    // Build per-person aggregated data:
-    // personData: Map(person -> { days: [{date, items, itemsDisplay, subtotal, treatPer}], totals: {subtotal, treat, final} })
-    const personData = new Map();
-
+    // Step 1: 對每一天獨立結算
+    const daySettlements = []; // [{date, dayResult}]
     for (const day of dayRecords) {
-      const treat = treatMap.get(day.date) || { amount: 0, perPerson: 0 };
-      for (const p of day.people) {
+      const treat = treatMap.get(day.date) || { amount: 0 };
+      // 準備 dayPeople with subtotal 和 itemsDisplay
+      const dayPeople = day.people.map(p => {
         const subtotal = p.items.reduce((sum, it) => sum + (itemPrices[it.normalized] || 0), 0);
         const itemsDisplay = p.items.map(it => {
           const note = extractNote(it.raw);
           return `${it.normalized}${note}${itemPrices[it.normalized]}`;
         }).join('、');
+        return { person: p.person, subtotal, itemsDisplay, items: p.items };
+      });
+      const dayResult = settleDay(dayPeople, treat.amount);
+      daySettlements.push({ date: day.date, dayResult });
+    }
 
-        if (!personData.has(p.person)) {
-          personData.set(p.person, { days: [], totals: { subtotal: 0, treat: 0 } });
+    // Step 2: 聚合成每人結果
+    // personData: { person -> { days: [{date, dayResult, myResult}], totalPayable, totalSubtotal } }
+    const personData = new Map();
+    for (const ds of daySettlements) {
+      for (const pr of ds.dayResult.peopleResults) {
+        if (!personData.has(pr.person)) {
+          personData.set(pr.person, { days: [], totalPayable: 0, totalSubtotal: 0 });
         }
-        const pd = personData.get(p.person);
-        pd.days.push({
-          date: day.date,
-          items: p.items,
-          itemsDisplay,
-          subtotal,
-          treatPer: treat.perPerson
-        });
-        pd.totals.subtotal += subtotal;
-        pd.totals.treat += treat.perPerson;
+        const pd = personData.get(pr.person);
+        pd.days.push({ date: ds.date, dayResult: ds.dayResult, myResult: pr });
+        pd.totalPayable += pr.payable;
+        pd.totalSubtotal += pr.subtotal;
       }
     }
 
-    // Compute final per person
-    const results = [];
-    for (const [person, pd] of personData.entries()) {
-      const final = pd.totals.subtotal - pd.totals.treat;
-      results.push({
-        person,
-        days: pd.days,
-        totalSubtotal: pd.totals.subtotal,
-        totalTreat: pd.totals.treat,
-        final
-      });
-    }
-
-    // Sort by first appearance order across all days
+    // Step 3: 排序（依首次出現順序）
     const orderMap = new Map();
     let idx = 0;
     for (const day of dayRecords) {
       for (const p of day.people) {
-        if (!orderMap.has(p.person)) {
-          orderMap.set(p.person, idx++);
-        }
+        if (!orderMap.has(p.person)) orderMap.set(p.person, idx++);
       }
     }
+    const results = [...personData.entries()].map(([person, pd]) => ({
+      person, ...pd
+    }));
     results.sort((a, b) => orderMap.get(a.person) - orderMap.get(b.person));
 
-    renderResult(results, treatMap);
+    renderResult(results, daySettlements);
     document.getElementById('resultSection').classList.remove('hidden');
     document.getElementById('resultSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // ============ Render result ============
-  function renderResult(results, treatMap) {
+  // 為單一日期 + 單一人 構造訊息片段（不含日期 header）
+  // dayResult 是該日的整體結算結果, myResult 是該人在該日的結果
+  function buildDayMessageLines(dayResult, myResult) {
+    const lines = [];
+    if (dayResult.mode === 'N') {
+      // 無請客
+      lines.push(`總額:${myResult.subtotal}`);
+    } else if (dayResult.mode === 'A') {
+      // 全免費
+      lines.push(`總額:${myResult.subtotal}`);
+      lines.push(`小哥請客,今日全免費`);
+    } else {
+      // 情境 B
+      if (myResult.status === 'contributor' || myResult.status === 'exact') {
+        // 沒超額
+        lines.push(`總額:${myResult.subtotal}`);
+        lines.push(`小哥請客全包`);
+      } else {
+        // 超額
+        lines.push(`總額:${myResult.subtotal}`);
+        lines.push(`人均額度:${dayResult.perQuota}`);
+        lines.push(`本人超額:${myResult.overAmount}`);
+        if (myResult.subsidy > 0) {
+          lines.push(`獲得補貼:${myResult.subsidy}`);
+        }
+        lines.push(`應付:${myResult.payable}`);
+      }
+    }
+    return lines;
+  }
+
+  // 為單一日期 + 單一人 構造「多日合併版」的簡短訊息片段（每日一行）
+  function buildDayShortLine(date, dayResult, myResult) {
+    // date format: 5/10
+    const shortDate = date.split('.').slice(1).map(s => parseInt(s, 10)).join('/');
+    if (dayResult.mode === 'N') {
+      return `${shortDate} 共${myResult.subtotal}元`;
+    }
+    if (dayResult.mode === 'A') {
+      return `${shortDate} 共${myResult.subtotal}元，小哥請客全包`;
+    }
+    // B
+    if (myResult.status === 'contributor' || myResult.status === 'exact') {
+      return `${shortDate} 共${myResult.subtotal}元，小哥請客全包`;
+    } else {
+      const parts = [`${shortDate} 共${myResult.subtotal}元`,
+                     `超額${myResult.overAmount}`];
+      if (myResult.subsidy > 0) parts.push(`補貼${myResult.subsidy}`);
+      parts.push(`應付${myResult.payable}`);
+      return parts.join('，');
+    }
+  }
+
+  function renderResult(results, daySettlements) {
     const receipt = document.getElementById('receipt');
 
     // Header
@@ -906,58 +1090,83 @@
     let payTotal = 0;
     window._personMessages = [];
 
+    // Build leftover info (for display)
+    const leftoverInfo = daySettlements
+      .filter(ds => ds.dayResult.mode === 'A' && ds.dayResult.leftover > 0)
+      .map(ds => `${ds.date} 請客剩餘 ${ds.dayResult.leftover} 元`);
+
     results.forEach((r, idx) => {
       grandTotal += r.totalSubtotal;
-      payTotal += r.final;
+      payTotal += r.totalPayable;
 
-      // Build LINE message: per-day blocks then summary
+      // === 建構 LINE 訊息 ===
       const msgLines = [];
-      r.days.forEach((d, i) => {
+      const isMultiDay = r.days.length > 1;
+
+      if (isMultiDay) {
+        // 多日：每日完整 block + 總結
+        r.days.forEach((d, i) => {
+          msgLines.push(d.date);
+          msgLines.push(`${r.person}：${d.myResult.itemsDisplay}`);
+          if (i < r.days.length - 1) msgLines.push('');
+        });
+        msgLines.push('');
+        // 每日簡短狀況
+        r.days.forEach(d => {
+          msgLines.push(buildDayShortLine(d.date, d.dayResult, d.myResult));
+        });
+        msgLines.push('');
+        msgLines.push(`總計應付:${r.totalPayable}`);
+      } else {
+        // 單日：完整詳細
+        const d = r.days[0];
         msgLines.push(d.date);
-        msgLines.push(`${r.person}：${d.itemsDisplay}`);
-        if (i < r.days.length - 1) msgLines.push(''); // blank line between days
-      });
-      msgLines.push('');
-      msgLines.push(`總額:${r.totalSubtotal}`);
-      if (r.totalTreat > 0) {
-        msgLines.push(`請客:${r.totalTreat}`);
-        const diff = r.final;
-        const sign = diff > 0 ? '+' : (diff < 0 ? '-' : '');
-        msgLines.push(`差額:${sign}${Math.abs(diff)}`);
+        msgLines.push(`${r.person}：${d.myResult.itemsDisplay}`);
+        msgLines.push('');
+        const dayLines = buildDayMessageLines(d.dayResult, d.myResult);
+        dayLines.forEach(l => msgLines.push(l));
       }
+
       const message = msgLines.join('\n');
       window._personMessages.push({ person: r.person, message });
 
-      // Display amount
-      const hasTreat = r.totalTreat > 0;
+      // === 顯示卡片 ===
       let amountDisplay;
-      if (hasTreat) {
-        if (r.final > 0) {
-          amountDisplay = `<span style="color:var(--accent)">+${r.final}</span>`;
-        } else if (r.final < 0) {
-          amountDisplay = `<span style="color:#2a7a4a">-${Math.abs(r.final)}</span>`;
-        } else {
-          amountDisplay = `<span style="color:var(--ink-faded)">0</span>`;
-        }
+      if (r.totalPayable > 0) {
+        amountDisplay = `<span style="color:var(--accent)">${r.totalPayable}</span>`;
+      } else if (r.totalSubtotal === 0) {
+        amountDisplay = `<span style="color:var(--ink-faded)">—</span>`;
       } else {
-        amountDisplay = `${r.totalSubtotal}`;
+        // 應付 0（被請客）
+        amountDisplay = `<span style="color:#2a7a4a">0</span>`;
       }
 
-      // Per-day breakdown HTML
-      const dayBlocks = r.days.map(d => `
-        <div class="person-day">
-          <div class="person-day-header">${d.date}<span class="person-day-sub">$${d.subtotal}${d.treatPer > 0 ? ` · 請客抵 ${d.treatPer}` : ''}</span></div>
-          <div class="person-items">${d.itemsDisplay}</div>
-        </div>
-      `).join('');
-
-      const summaryHtml = hasTreat ? `
-        <div class="person-summary">
-          <span>總額 ${r.totalSubtotal}</span>
-          <span>請客 ${r.totalTreat}</span>
-          <span class="diff">差額 ${r.final >= 0 ? '+' : '-'}${Math.abs(r.final)}</span>
-        </div>
-      ` : '';
+      // 每日卡片內容
+      const dayBlocks = r.days.map(d => {
+        let dayBadge = '';
+        const dr = d.dayResult;
+        const mr = d.myResult;
+        if (dr.mode === 'A') dayBadge = `<span class="day-badge day-badge-free">全免費</span>`;
+        else if (dr.mode === 'B') {
+          if (mr.status === 'over_partial') dayBadge = `<span class="day-badge day-badge-pay">應付${mr.payable}</span>`;
+          else if (mr.status === 'over_covered') dayBadge = `<span class="day-badge day-badge-covered">補貼打平</span>`;
+          else dayBadge = `<span class="day-badge day-badge-free">小哥請客</span>`;
+        }
+        let detail = '';
+        if (dr.mode === 'B' && (mr.status === 'over_partial' || mr.status === 'over_covered')) {
+          detail = `<div class="day-detail">人均${dr.perQuota}・超額${mr.overAmount}${mr.subsidy>0?'・補貼'+mr.subsidy:''}</div>`;
+        }
+        return `
+          <div class="person-day">
+            <div class="person-day-header">
+              <span>${d.date}</span>
+              <span class="person-day-sub">$${mr.subtotal} ${dayBadge}</span>
+            </div>
+            <div class="person-items">${mr.itemsDisplay}</div>
+            ${detail}
+          </div>
+        `;
+      }).join('');
 
       html += `
         <div class="person-block">
@@ -966,13 +1175,13 @@
             <div class="person-total">$${amountDisplay}</div>
           </div>
           ${dayBlocks}
-          ${summaryHtml}
           <button class="btn person-copy-btn" onclick="copyPersonMessage(${idx})"
             style="margin-top:10px;padding:8px 14px;font-size:11px;">複製給 ${r.person}</button>
         </div>
       `;
     });
 
+    // 底部彙總
     html += `
       <div class="receipt-footer">
         <span>餐點總計</span>
@@ -981,12 +1190,22 @@
     `;
 
     let totalTreatAmount = 0;
-    for (const [, t] of treatMap.entries()) totalTreatAmount += t.amount;
+    for (const ds of daySettlements) {
+      if (ds.dayResult.mode !== 'N') totalTreatAmount += ds.dayResult.treat;
+    }
     if (totalTreatAmount > 0) {
       html += `
         <div class="receipt-footer" style="border-top: none; padding-top: 4px; font-size: 12px; color: var(--ink-faded);">
           <span>請客合計 ${totalTreatAmount}</span>
           <span>實收 $${payTotal}</span>
+        </div>
+      `;
+    }
+
+    if (leftoverInfo.length > 0) {
+      html += `
+        <div style="margin-top:10px;padding:10px 12px;background:rgba(240,216,120,0.2);border-left:3px solid #c8a634;font-size:12px;color:var(--ink-soft);">
+          💡 ${leftoverInfo.join('、')}
         </div>
       `;
     }
