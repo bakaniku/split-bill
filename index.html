@@ -454,6 +454,7 @@
   <!-- Step 1: Input -->
   <section class="section">
     <div class="section-label"><span class="num">01</span>貼上記帳（支援多日）</div>
+    <select id="storeSelect" onchange="rememberStore()" style="width:100%;margin-bottom:10px;padding:10px 12px;border:1px solid var(--rule);background:white;font-family:'Noto Serif TC',serif;font-size:14px;border-radius:2px;"></select>
     <textarea id="rawInput" placeholder="2026.05.10
 權：豆乾20、雞皮50、甜不辣30
 信：米糕（大）65、時蔬50
@@ -472,8 +473,9 @@
   <!-- Step 2: Items -->
   <section class="section hidden" id="itemsSection">
     <div class="section-label"><span class="num">02</span>品項與單價</div>
-    <p class="subtitle" style="margin-bottom: 12px; font-size: 13px;">記帳中已標價的會自動帶入。沒寫價格的請補上。</p>
+    <p class="subtitle" style="margin-bottom: 12px; font-size: 13px;">記帳上有寫的價格優先，沒寫的從價目表帶入，都沒有的請補上。</p>
     <div class="items-grid" id="itemsGrid"></div>
+    <button class="btn btn-secondary" onclick="saveManualPricesToMenu()" style="margin-top:10px;">把手動填的價格存進價目表</button>
   </section>
 
   <!-- Step 3: Treat -->
@@ -491,6 +493,31 @@
   <section class="section hidden" id="resultSection">
     <div class="section-label"><span class="num">04</span>分帳結果（每人卡片可獨立複製）</div>
     <div class="receipt" id="receipt"></div>
+    <button class="btn btn-block" onclick="recordToLedger()" style="margin-top:16px;font-size:14px;padding:18px;background:var(--accent);">確認無誤，記入月帳</button>
+  </section>
+
+  <!-- Price list -->
+  <section class="section" id="menuSection">
+    <div class="section-label"><span class="num">05</span>店家價目表</div>
+    <div style="display:flex;gap:10px;margin-bottom:10px;">
+      <select id="menuStore" onchange="renderMenuEditor()" style="flex:1;padding:10px 12px;border:1px solid var(--rule);background:white;font-family:'Noto Serif TC',serif;font-size:14px;border-radius:2px;"></select>
+      <button class="btn btn-secondary" onclick="addStore()" style="padding:10px 14px;">新增店家</button>
+    </div>
+    <div id="menuEditor"></div>
+  </section>
+
+  <!-- Monthly ledger -->
+  <section class="section" id="ledgerSection">
+    <div class="section-label"><span class="num">06</span>月帳</div>
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
+      <select id="ledgerMonth" onchange="renderLedger()" style="flex:1;padding:10px 12px;border:1px solid var(--rule);background:white;font-family:'JetBrains Mono',monospace;font-size:14px;border-radius:2px;"></select>
+    </div>
+    <div class="receipt" id="ledgerView" style="margin-top:0;"></div>
+    <div class="btn-row" style="margin-top:10px;">
+      <button class="btn btn-secondary" onclick="exportLedger()">匯出備份</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('importFile').click()">匯入備份</button>
+      <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importLedger(this)">
+    </div>
   </section>
 
 </div>
@@ -503,6 +530,8 @@
   let dayRecords = [];
   // itemPrices: { normalized: price } — global, shared across all days
   let itemPrices = {};
+  // priceSource: { normalized: 'record' | 'menu' | 'manual' }
+  let priceSource = {};
 
   // ============ Date display ============
   const today = new Date();
@@ -537,6 +566,7 @@
     document.getElementById('treatContainer').innerHTML = '';
     dayRecords = [];
     itemPrices = {};
+    priceSource = {};
     document.getElementById('itemsSection').classList.add('hidden');
     document.getElementById('treatSection').classList.add('hidden');
     document.getElementById('calcSection').classList.add('hidden');
@@ -700,6 +730,29 @@
     }
     window._priceConflicts = conflicts;
 
+    // Price list: record prices win; the store's menu fills items with no written price.
+    priceSource = {};
+    for (const name in itemPrices) priceSource[name] = 'record';
+    const store = currentStore();
+    const menu = store ? (loadMenus()[store] || {}) : {};
+    const menuMismatches = [];
+    for (const day of dayRecords) {
+      for (const p of day.people) {
+        for (const it of p.items) {
+          const n = it.normalized;
+          if (!(n in menu)) continue;
+          if (!(n in itemPrices)) {
+            itemPrices[n] = menu[n];
+            priceSource[n] = 'menu';
+          } else if (priceSource[n] === 'record' && itemPrices[n] !== menu[n] &&
+                     !menuMismatches.some(m => m.name === n)) {
+            menuMismatches.push({ name: n, record: itemPrices[n], menu: menu[n] });
+          }
+        }
+      }
+    }
+    window._menuMismatches = menuMismatches;
+
     if (dayRecords.length === 0 || dayRecords.every(d => d.people.length === 0)) {
       alert('沒解析到任何資料，請檢查格式（每行 "名字：餐點1、餐點2..."）');
       return;
@@ -730,6 +783,18 @@
       grid.appendChild(banner);
     }
 
+    const mismatches = window._menuMismatches || [];
+    if (mismatches.length > 0) {
+      const banner = document.createElement('div');
+      banner.style.cssText = 'padding:12px 14px;background:rgba(200,166,52,0.15);border-left:3px solid #c8a634;margin-bottom:12px;font-size:13px;line-height:1.6;';
+      let txt = `<strong style="color:#8a6e1f;font-family:JetBrains Mono,monospace;font-size:11px;letter-spacing:0.1em;">⚠ 記帳價格跟「${currentStore()}」價目表不同</strong><br>`;
+      for (const m of mismatches) {
+        txt += `<span style="color:var(--ink-soft);">「${m.name}」記帳寫 $${m.record}、價目表 $${m.menu}　→ 採用記帳的 $${m.record}，可手動修改</span><br>`;
+      }
+      banner.innerHTML = txt;
+      grid.appendChild(banner);
+    }
+
     // Collect unique items in order, count occurrences across all days
     const order = [];
     const seen = new Set();
@@ -752,11 +817,13 @@
       const presetPrice = itemPrices[name];
       const isPreset = presetPrice !== undefined;
       if (isPreset) row.classList.add('preset', 'filled');
+      const sourceLabel = !isPreset ? '待輸入'
+        : (priceSource[name] === 'menu' ? '價目表' : '記帳標價');
 
       row.innerHTML = `
         <div>
           <div class="item-name">${name}</div>
-          <div class="item-meta">${counts[name]} 份 ${isPreset ? '· 已標價' : '· 待輸入'}</div>
+          <div class="item-meta">${counts[name]} 份 · ${sourceLabel}</div>
         </div>
         <input type="number" inputmode="numeric"
                data-name="${name}"
@@ -773,11 +840,37 @@
     const v = input.value.trim();
     if (v === '') {
       delete itemPrices[name];
+      delete priceSource[name];
       input.closest('.item-row').classList.remove('filled');
     } else {
       itemPrices[name] = parseInt(v, 10);
+      priceSource[name] = 'manual';
       input.closest('.item-row').classList.add('filled');
     }
+  }
+
+  // Save prices typed by hand in step 02 back to the selected store's menu.
+  function saveManualPricesToMenu() {
+    const store = currentStore();
+    if (!store) {
+      alert('請先在步驟 01 選擇店家');
+      return;
+    }
+    const manual = Object.keys(priceSource).filter(n => priceSource[n] === 'manual' && itemPrices[n] !== undefined);
+    if (manual.length === 0) {
+      alert('步驟 02 沒有手動填的價格');
+      return;
+    }
+    const menus = loadMenus();
+    if (!menus[store]) menus[store] = {};
+    for (const n of manual) {
+      menus[store][n] = itemPrices[n];
+      priceSource[n] = 'menu';
+    }
+    if (!saveMenus(menus)) return;
+    renderItems();
+    renderMenuEditor();
+    showToastText(`已存 ${manual.length} 項到「${store}」`);
   }
 
   // ============ Render treat inputs (one per day) ============
@@ -1015,6 +1108,7 @@
     }));
     results.sort((a, b) => orderMap.get(a.person) - orderMap.get(b.person));
 
+    window._lastSettlements = daySettlements;
     renderResult(results, daySettlements);
     document.getElementById('resultSection').classList.remove('hidden');
     document.getElementById('resultSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1233,6 +1327,407 @@
       showToast();
     });
   }
+
+  // ============ Monthly ledger ============
+  // Stored shape: { "YYYY.MM.DD": [{person, subtotal, payable}], ... }
+  // Keyed by date so re-recording the same day overwrites instead of adding.
+  const LEDGER_KEY = 'splitBillLedger.v1';
+
+  function loadLedger() {
+    try {
+      const raw = localStorage.getItem(LEDGER_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveLedger(ledger) {
+    try {
+      localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger));
+      return true;
+    } catch (e) {
+      alert('儲存失敗：這個瀏覽器不允許存資料（可能是私密瀏覽模式）');
+      return false;
+    }
+  }
+
+  function showToastText(text) {
+    const toast = document.getElementById('toast');
+    toast.textContent = text;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2000);
+  }
+
+  function recordToLedger() {
+    const settlements = window._lastSettlements;
+    if (!settlements || settlements.length === 0) {
+      alert('請先按「計算每人金額」');
+      return;
+    }
+    const ledger = loadLedger();
+    const overwritten = settlements.filter(ds => ledger[ds.date]).map(ds => ds.date);
+    if (overwritten.length > 0 &&
+        !confirm(`${overwritten.join('、')} 已經記過，要用這次的結果覆蓋嗎？`)) {
+      return;
+    }
+    for (const ds of settlements) {
+      ledger[ds.date] = ds.dayResult.peopleResults.map(pr => ({
+        person: pr.person,
+        subtotal: pr.subtotal,
+        payable: pr.payable
+      }));
+    }
+    if (!saveLedger(ledger)) return;
+    const month = settlements[0].date.slice(0, 7);
+    renderLedger(month);
+    showToastText(`已記入 ${settlements.map(ds => ds.date).join('、')}`);
+    document.getElementById('ledgerSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // Pure aggregation, kept separate from the DOM so it can be tested.
+  function summarizeMonth(ledger, month) {
+    const dates = Object.keys(ledger).filter(d => d.startsWith(month + '.')).sort();
+    const byPerson = new Map();
+    for (const date of dates) {
+      for (const row of ledger[date]) {
+        if (!byPerson.has(row.person)) {
+          byPerson.set(row.person, { person: row.person, days: 0, subtotal: 0, payable: 0 });
+        }
+        const p = byPerson.get(row.person);
+        p.days += 1;
+        p.subtotal += row.subtotal;
+        p.payable += row.payable;
+      }
+    }
+    const people = [...byPerson.values()];
+    return {
+      dates,
+      people,
+      totalSubtotal: people.reduce((s, p) => s + p.subtotal, 0),
+      totalPayable: people.reduce((s, p) => s + p.payable, 0)
+    };
+  }
+
+  function renderLedger(preferMonth) {
+    const ledger = loadLedger();
+    const select = document.getElementById('ledgerMonth');
+    const view = document.getElementById('ledgerView');
+    const months = [...new Set(Object.keys(ledger).map(d => d.slice(0, 7)))].sort().reverse();
+
+    if (months.length === 0) {
+      select.innerHTML = '<option>尚無紀錄</option>';
+      view.innerHTML = '<div class="empty-hint">結完帳按「確認無誤，記入月帳」後，這裡會出現每人當月累計</div>';
+      return;
+    }
+
+    const current = preferMonth && months.includes(preferMonth)
+      ? preferMonth
+      : (months.includes(select.value) ? select.value : months[0]);
+    select.innerHTML = months.map(m =>
+      `<option value="${m}" ${m === current ? 'selected' : ''}>${m.replace('.', ' 年 ')} 月</option>`
+    ).join('');
+
+    const s = summarizeMonth(ledger, current);
+    let html = `
+      <div class="receipt-header">
+        <div class="receipt-title">月 帳</div>
+        <div class="receipt-date">${current} · 記了 ${s.dates.length} 天 · ${s.people.length} 人</div>
+      </div>
+    `;
+    for (const p of s.people) {
+      html += `
+        <div class="person-block">
+          <div class="person-header">
+            <div class="person-name">${p.person}</div>
+            <div class="person-total">$${p.payable}</div>
+          </div>
+          <div class="person-items">吃了 ${p.days} 天 · 餐費 ${p.subtotal} · 實付 ${p.payable}</div>
+        </div>
+      `;
+    }
+    html += `
+      <div class="receipt-footer">
+        <span>餐費合計</span><span>$${s.totalSubtotal}</span>
+      </div>
+      <div class="receipt-footer" style="border-top:none;padding-top:4px;">
+        <span>實付合計</span><span>$${s.totalPayable}</span>
+      </div>
+      <div class="person-items" style="margin-top:10px;">已記日期：${s.dates.join('、')}</div>
+    `;
+    view.innerHTML = html;
+  }
+
+  // Backup v2 bundles the ledger and price lists. Older backups were the bare ledger object.
+  function exportLedger() {
+    const ledger = loadLedger();
+    const menus = loadMenus();
+    if (Object.keys(ledger).length === 0 && Object.keys(menus).length === 0) {
+      alert('目前沒有紀錄可以匯出');
+      return;
+    }
+    const backup = { version: 2, ledger, menus };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `分帳月帳備份-${todayStr()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function importLedger(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsedFile = JSON.parse(reader.result);
+        if (typeof parsedFile !== 'object' || parsedFile === null || Array.isArray(parsedFile)) throw new Error('bad shape');
+        const isV2 = parsedFile.version === 2;
+        const incoming = isV2 ? (parsedFile.ledger || {}) : parsedFile;
+        const incomingMenus = isV2 ? (parsedFile.menus || {}) : {};
+        const ledger = loadLedger();
+        const menus = loadMenus();
+        const clash = Object.keys(incoming).filter(d => ledger[d]);
+        const storeClash = Object.keys(incomingMenus).filter(s => menus[s]);
+        if ((clash.length > 0 || storeClash.length > 0) &&
+            !confirm(`備份裡有 ${clash.length} 天紀錄、${storeClash.length} 家店的價目表跟現有的重複，用備份覆蓋嗎？`)) {
+          input.value = '';
+          return;
+        }
+        Object.assign(ledger, incoming);
+        Object.assign(menus, incomingMenus);
+        if (saveLedger(ledger) && saveMenus(menus)) {
+          renderLedger();
+          renderStoreSelects();
+          renderMenuEditor();
+          showToastText(`已匯入 ${Object.keys(incoming).length} 天、${Object.keys(incomingMenus).length} 家店`);
+        }
+      } catch (e) {
+        alert('匯入失敗：檔案格式不對');
+      }
+      input.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  // ============ Store price lists ============
+  // Stored shape: { "店名": { "品項": price, ... }, ... }
+  // Item keys use the same normalization as parsing, so notes in brackets never split an item.
+  const MENUS_KEY = 'splitBillMenus.v1';
+  const LAST_STORE_KEY = 'splitBillLastStore.v1';
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function loadMenus() {
+    try {
+      const raw = localStorage.getItem(MENUS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveMenus(menus) {
+    try {
+      localStorage.setItem(MENUS_KEY, JSON.stringify(menus));
+      return true;
+    } catch (e) {
+      alert('儲存失敗：這個瀏覽器不允許存資料（可能是私密瀏覽模式）');
+      return false;
+    }
+  }
+
+  function currentStore() {
+    const sel = document.getElementById('storeSelect');
+    return sel ? sel.value : '';
+  }
+
+  function rememberStore() {
+    try { localStorage.setItem(LAST_STORE_KEY, currentStore()); } catch (e) {}
+  }
+
+  function storeNames() {
+    return Object.keys(loadMenus()).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  }
+
+  function renderStoreSelects(preferStore) {
+    const names = storeNames();
+    const sel = document.getElementById('storeSelect');
+    let last = '';
+    try { last = localStorage.getItem(LAST_STORE_KEY) || ''; } catch (e) {}
+    const pick = names.includes(sel.value) ? sel.value
+      : (names.includes(last) ? last : (names.length === 1 ? names[0] : ''));
+    sel.innerHTML = `<option value="">不使用價目表</option>` +
+      names.map(n => `<option value="${esc(n)}" ${n === pick ? 'selected' : ''}>店家：${esc(n)}</option>`).join('');
+
+    const menuSel = document.getElementById('menuStore');
+    const menuPick = preferStore && names.includes(preferStore) ? preferStore
+      : (names.includes(menuSel.value) ? menuSel.value : (pick || names[0] || ''));
+    menuSel.innerHTML = names.length === 0
+      ? `<option value="">還沒有店家</option>`
+      : names.map(n => `<option value="${esc(n)}" ${n === menuPick ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  }
+
+  function addStore() {
+    const name = (prompt('店家名稱') || '').trim();
+    if (!name) return;
+    const menus = loadMenus();
+    if (menus[name]) {
+      alert('已經有這家店了');
+      return;
+    }
+    menus[name] = {};
+    if (!saveMenus(menus)) return;
+    renderStoreSelects(name);
+    renderMenuEditor();
+  }
+
+  function deleteStore() {
+    const store = document.getElementById('menuStore').value;
+    if (!store) return;
+    if (!confirm(`刪除「${store}」和它的整份價目表？刪了救不回來（除非你有匯出備份）`)) return;
+    const menus = loadMenus();
+    delete menus[store];
+    if (!saveMenus(menus)) return;
+    renderStoreSelects();
+    renderMenuEditor();
+  }
+
+  function renderMenuEditor() {
+    const editor = document.getElementById('menuEditor');
+    const store = document.getElementById('menuStore').value;
+    if (!store) {
+      editor.innerHTML = '<div class="empty-hint">按「新增店家」建立第一份價目表</div>';
+      return;
+    }
+    const menu = loadMenus()[store] || {};
+    const names = Object.keys(menu);
+    let html = '<div class="items-grid">';
+    for (const n of names) {
+      html += `
+        <div class="item-row filled preset" style="grid-template-columns:1fr 90px 36px;">
+          <div class="item-name">${esc(n)}</div>
+          <input type="number" inputmode="numeric" value="${menu[n]}"
+                 data-item="${esc(n)}" onchange="updateMenuPrice(this)">
+          <button class="btn btn-secondary" style="padding:6px 0;" data-item="${esc(n)}"
+                  onclick="deleteMenuItem(this)" aria-label="刪除">✕</button>
+        </div>
+      `;
+    }
+    if (names.length === 0) {
+      html += '<div class="empty-hint">這家店還沒有品項</div>';
+    }
+    html += `
+      </div>
+      <div class="item-row" style="grid-template-columns:1fr 90px;margin-top:10px;">
+        <input type="text" id="newItemName" placeholder="新品項名稱"
+               style="padding:8px 10px;border:1px solid var(--rule);border-radius:2px;background:white;font-family:'Noto Serif TC',serif;font-size:14px;text-align:left;">
+        <input type="number" inputmode="numeric" id="newItemPrice" placeholder="價格">
+      </div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn" onclick="addMenuItem()">加入品項</button>
+        <button class="btn btn-secondary" onclick="deleteStore()">刪除這家店</button>
+      </div>
+      <p class="subtitle" style="font-size:12px;margin-top:8px;">改價格後點別處就會存。括號內的備註不用寫，「米糕（大）」會被當成「米糕」。</p>
+      <div style="margin-top:16px;">
+        <textarea id="bulkMenu" placeholder="整份貼上，例如：&#10;米糕便當135、豆乾20&#10;甜不辣 30" style="min-height:120px;"></textarea>
+        <button class="btn" onclick="bulkImportMenu()" style="margin-top:10px;">整份貼上存入</button>
+        <p class="subtitle" style="font-size:12px;margin-top:8px;">同名品項會更新價格，其他品項保留。</p>
+      </div>
+    `;
+    editor.innerHTML = html;
+  }
+
+  // Parse pasted menu text into {name: price}. Separators: 、 , ， and newlines.
+  // Returns { items, skipped } where skipped holds pieces with no trailing price.
+  function parseMenuText(text) {
+    const items = {};
+    const skipped = [];
+    for (const line of text.split(/\n/)) {
+      for (const piece of splitItems(line.trim())) {
+        const price = extractPrice(piece);
+        const name = normalizeName(piece);
+        if (price === null || !name) {
+          skipped.push(piece);
+          continue;
+        }
+        items[name] = price;
+      }
+    }
+    return { items, skipped };
+  }
+
+  function bulkImportMenu() {
+    const store = document.getElementById('menuStore').value;
+    if (!store) return;
+    const text = document.getElementById('bulkMenu').value;
+    const { items, skipped } = parseMenuText(text);
+    const names = Object.keys(items);
+    if (names.length === 0) {
+      alert('沒讀到任何「品項+價格」' + (skipped.length ? '\n略過：' + skipped.join('、') : ''));
+      return;
+    }
+    const menus = loadMenus();
+    const menu = menus[store] || {};
+    const added = names.filter(n => menu[n] === undefined);
+    const updated = names.filter(n => menu[n] !== undefined && menu[n] !== items[n]);
+    let msg = `存入「${store}」：新增 ${added.length} 項、更新 ${updated.length} 項`;
+    if (skipped.length) msg += `\n沒有價格而略過：${skipped.join('、')}`;
+    if (!confirm(msg)) return;
+    menus[store] = Object.assign(menu, items);
+    if (!saveMenus(menus)) return;
+    renderMenuEditor();
+    showToastText(`已存入 ${names.length} 項`);
+  }
+
+  function addMenuItem() {
+    const store = document.getElementById('menuStore').value;
+    const name = normalizeName(document.getElementById('newItemName').value);
+    const priceRaw = document.getElementById('newItemPrice').value.trim();
+    const price = parseInt(priceRaw, 10);
+    if (!store) return;
+    if (!name) { alert('請填品項名稱'); return; }
+    if (priceRaw === '' || isNaN(price)) { alert('請填價格'); return; }
+    const menus = loadMenus();
+    if (menus[store][name] !== undefined &&
+        !confirm(`「${name}」已經在價目表，價格 $${menus[store][name]}，要改成 $${price} 嗎？`)) return;
+    menus[store][name] = price;
+    if (!saveMenus(menus)) return;
+    renderMenuEditor();
+    showToastText(`已存「${name}」$${price}`);
+  }
+
+  function updateMenuPrice(input) {
+    const store = document.getElementById('menuStore').value;
+    const name = input.dataset.item;
+    const price = parseInt(input.value.trim(), 10);
+    if (isNaN(price)) {
+      alert('價格要是數字');
+      renderMenuEditor();
+      return;
+    }
+    const menus = loadMenus();
+    menus[store][name] = price;
+    if (saveMenus(menus)) showToastText(`「${name}」改為 $${price}`);
+  }
+
+  function deleteMenuItem(btn) {
+    const store = document.getElementById('menuStore').value;
+    const name = btn.dataset.item;
+    if (!confirm(`從「${store}」刪除「${name}」？`)) return;
+    const menus = loadMenus();
+    delete menus[store][name];
+    if (!saveMenus(menus)) return;
+    renderMenuEditor();
+  }
+
+  renderStoreSelects();
+  renderMenuEditor();
+  renderLedger();
 </script>
 
 </body>
