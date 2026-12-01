@@ -172,6 +172,18 @@
 
   .item-row.filled { border-left-color: var(--accent); }
   .item-row.preset { border-left-color: var(--ink); background: rgba(255,255,255,0.7); }
+  .item-row.missing { border-left: 5px solid var(--accent); background: rgba(200,72,46,0.10); }
+  .item-row.missing input { border: 2px solid var(--accent); background: #fff6f3; }
+  .item-row.missing .item-meta { color: var(--accent); font-weight: 600; }
+  .price-status {
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    font-size: 14px;
+    font-weight: 700;
+    border-radius: 2px;
+  }
+  .price-status.todo { background: var(--accent); color: #fff; }
+  .price-status.done { background: rgba(42,122,74,0.15); color: #2a7a4a; }
 
   .item-name {
     font-size: 15px;
@@ -337,6 +349,28 @@
     letter-spacing: 0.05em;
   }
 
+  .treat-summary {
+    margin-top: 12px;
+    padding: 12px 14px;
+    background: rgba(42,122,74,0.10);
+    border-left: 3px solid #2a7a4a;
+  }
+  .treat-summary-total {
+    display: flex;
+    justify-content: space-between;
+    font-size: 15px;
+    font-weight: 700;
+    color: #2a7a4a;
+  }
+  .treat-line {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-soft);
+  }
+
   .day-detail {
     margin-top: 4px;
     font-family: 'JetBrains Mono', monospace;
@@ -497,6 +531,7 @@
   <section class="section hidden" id="itemsSection">
     <div class="section-label"><span class="num">02</span>品項與單價</div>
     <p class="subtitle" style="margin-bottom: 12px; font-size: 13px;">記帳上有寫的價格優先，沒寫的從價目表帶入，都沒有的請補上。</p>
+    <div id="priceStatus" class="price-status"></div>
     <div class="items-grid" id="itemsGrid"></div>
     <button class="btn btn-secondary" onclick="saveManualPricesToMenu()" style="margin-top:10px;">把手動填的價格存進價目表</button>
   </section>
@@ -834,19 +869,23 @@
       }
     }
 
-    for (const name of order) {
+    // Unpriced items go first so they cannot be missed; the rest keep their order.
+    const missingFirst = order.filter(n => itemPrices[n] === undefined)
+      .concat(order.filter(n => itemPrices[n] !== undefined));
+
+    for (const name of missingFirst) {
       const row = document.createElement('div');
       row.className = 'item-row';
       const presetPrice = itemPrices[name];
       const isPreset = presetPrice !== undefined;
       if (isPreset) row.classList.add('preset', 'filled');
-      const sourceLabel = !isPreset ? '待輸入'
-        : (priceSource[name] === 'menu' ? '價目表' : '記帳標價');
+      else row.classList.add('missing');
+      const sourceLabel = sourceLabelFor(name);
 
       row.innerHTML = `
         <div>
           <div class="item-name">${name}</div>
-          <div class="item-meta">${counts[name]} 份 · ${sourceLabel}</div>
+          <div class="item-meta">${counts[name]} 份 · <span class="item-source">${sourceLabel}</span></div>
         </div>
         <input type="number" inputmode="numeric"
                data-name="${name}"
@@ -855,6 +894,26 @@
                oninput="updatePrice(this)">
       `;
       grid.appendChild(row);
+    }
+    updatePriceStatus();
+  }
+
+  function sourceLabelFor(name) {
+    if (itemPrices[name] === undefined) return '⚠ 還沒填價格';
+    return { menu: '價目表', manual: '手動輸入' }[priceSource[name]] || '記帳標價';
+  }
+
+  function updatePriceStatus() {
+    const box = document.getElementById('priceStatus');
+    const names = new Set();
+    for (const day of dayRecords) for (const p of day.people) for (const it of p.items) names.add(it.normalized);
+    const missing = [...names].filter(n => itemPrices[n] === undefined);
+    if (missing.length > 0) {
+      box.className = 'price-status todo';
+      box.textContent = `還有 ${missing.length} 項沒填價格：${missing.join('、')}`;
+    } else {
+      box.className = 'price-status done';
+      box.textContent = '✓ 價格都填好了';
     }
   }
 
@@ -870,6 +929,10 @@
       priceSource[name] = 'manual';
       input.closest('.item-row').classList.add('filled');
     }
+    const row = input.closest('.item-row');
+    row.classList.toggle('missing', itemPrices[name] === undefined);
+    row.querySelector('.item-source').textContent = sourceLabelFor(name);
+    updatePriceStatus();
   }
 
   // Save prices typed by hand in step 02 back to the selected store's menu.
@@ -1306,15 +1369,26 @@
       </div>
     `;
 
-    let totalTreatAmount = 0;
-    for (const ds of daySettlements) {
-      if (ds.dayResult.mode !== 'N') totalTreatAmount += ds.dayResult.treat;
-    }
-    if (totalTreatAmount > 0) {
+    // What 小哥 actually covered each day: the whole bill if it fit the budget, else the full budget.
+    const treatDays = daySettlements.filter(ds => ds.dayResult.mode !== 'N');
+    if (treatDays.length > 0) {
+      let totalTreatAmount = 0;
+      let totalCovered = 0;
+      const dayLines = treatDays.map(ds => {
+        const dr = ds.dayResult;
+        const covered = Math.min(dr.total, dr.treat);
+        totalTreatAmount += dr.treat;
+        totalCovered += covered;
+        return `<div class="treat-line"><span>${ds.date} 請客 ${dr.treat}</span><span>抵掉 ${covered}・剩 ${dr.treat - covered}</span></div>`;
+      }).join('');
       html += `
         <div class="receipt-footer" style="border-top: none; padding-top: 4px; font-size: 12px; color: var(--ink-faded);">
           <span>請客合計 ${totalTreatAmount}</span>
           <span>實收 $${payTotal}</span>
+        </div>
+        <div class="treat-summary">
+          <div class="treat-summary-total"><span>小哥請客共抵掉</span><span>$${totalCovered}</span></div>
+          ${dayLines}
         </div>
       `;
     }
@@ -1415,12 +1489,13 @@
     for (const date of dates) {
       for (const row of ledger[date]) {
         if (!byPerson.has(row.person)) {
-          byPerson.set(row.person, { person: row.person, days: 0, subtotal: 0, payable: 0 });
+          byPerson.set(row.person, { person: row.person, days: 0, subtotal: 0, payable: 0, covered: 0 });
         }
         const p = byPerson.get(row.person);
         p.days += 1;
         p.subtotal += row.subtotal;
         p.payable += row.payable;
+        p.covered += row.subtotal - row.payable; // the part 小哥 paid for this person
       }
     }
     const people = [...byPerson.values()];
@@ -1428,7 +1503,8 @@
       dates,
       people,
       totalSubtotal: people.reduce((s, p) => s + p.subtotal, 0),
-      totalPayable: people.reduce((s, p) => s + p.payable, 0)
+      totalPayable: people.reduce((s, p) => s + p.payable, 0),
+      totalCovered: people.reduce((s, p) => s + p.covered, 0)
     };
   }
 
@@ -1465,7 +1541,7 @@
             <div class="person-name">${p.person}</div>
             <div class="person-total">$${p.payable}</div>
           </div>
-          <div class="person-items">吃了 ${p.days} 天 · 餐費 ${p.subtotal} · 實付 ${p.payable}</div>
+          <div class="person-items">吃了 ${p.days} 天 · 餐費 ${p.subtotal} · 小哥抵 ${p.covered} · 實付 ${p.payable}</div>
         </div>
       `;
     }
@@ -1475,6 +1551,9 @@
       </div>
       <div class="receipt-footer" style="border-top:none;padding-top:4px;">
         <span>實付合計</span><span>$${s.totalPayable}</span>
+      </div>
+      <div class="treat-summary">
+        <div class="treat-summary-total"><span>小哥請客共抵掉</span><span>$${s.totalCovered}</span></div>
       </div>
       <div class="person-items" style="margin-top:10px;">已記日期：${s.dates.join('、')}</div>
     `;
