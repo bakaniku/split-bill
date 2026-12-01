@@ -314,6 +314,29 @@
   .day-badge-covered { background: rgba(200,166,52,0.2); color: #8a6e1f; }
   .day-badge-pay { background: rgba(200,72,46,0.15); color: var(--accent); }
 
+  .menu-toggle {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    margin-bottom: 8px;
+    background: rgba(255,255,255,0.7);
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    font-family: 'Noto Serif TC', serif;
+    font-size: 15px;
+    color: var(--ink);
+    cursor: pointer;
+    text-align: left;
+  }
+  .menu-toggle-hint {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+  }
+
   .day-detail {
     margin-top: 4px;
     font-family: 'JetBrains Mono', monospace;
@@ -1582,6 +1605,7 @@
     }
     menus[name] = {};
     if (!saveMenus(menus)) return;
+    menuExpanded = true; // a brand-new store is empty, so open it for adding items
     renderStoreSelects(name);
     renderMenuEditor();
   }
@@ -1597,6 +1621,14 @@
     renderMenuEditor();
   }
 
+  // The price list starts collapsed on every page load; the state survives store switches.
+  let menuExpanded = false;
+
+  function toggleMenuEditor() {
+    menuExpanded = !menuExpanded;
+    renderMenuEditor();
+  }
+
   function renderMenuEditor() {
     const editor = document.getElementById('menuEditor');
     const store = document.getElementById('menuStore').value;
@@ -1606,7 +1638,17 @@
     }
     const menu = loadMenus()[store] || {};
     const names = Object.keys(menu);
-    let html = '<div class="items-grid">';
+    const header = `
+      <button class="menu-toggle" onclick="toggleMenuEditor()" aria-expanded="${menuExpanded}">
+        <span>${esc(store)}・共 ${names.length} 項</span>
+        <span class="menu-toggle-hint">${menuExpanded ? '收起 ▴' : '展開 ▾'}</span>
+      </button>
+    `;
+    if (!menuExpanded) {
+      editor.innerHTML = header;
+      return;
+    }
+    let html = header + '<div class="items-grid">';
     for (const n of names) {
       html += `
         <div class="item-row filled preset" style="grid-template-columns:1fr 90px 36px;">
