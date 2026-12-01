@@ -1093,6 +1093,24 @@
       Object.assign(overRemaining, next);
     }
 
+    // Integer payables that add up exactly to (total - treat).
+    // Floor each raw amount, then hand the missing units to the largest fractions.
+    const target = total - treatBudget;
+    const payableOf = {};
+    const candidates = [];
+    for (const p of dayPeople) {
+      if (p.subtotal <= perQuota) continue;
+      const raw = (p.subtotal - perQuota) - (subsidyReceived[p.person] || 0);
+      const base = Math.floor(raw + 1e-9);
+      payableOf[p.person] = base;
+      if (raw > 1e-6) candidates.push({ person: p.person, frac: raw - base });
+    }
+    let missing = target - Object.values(payableOf).reduce((a, b) => a + b, 0);
+    candidates.sort((a, b) => b.frac - a.frac);
+    for (let i = 0; missing > 0 && i < candidates.length; i++, missing--) {
+      payableOf[candidates[i].person] += 1;
+    }
+
     // 組合結果
     const peopleResults = dayPeople.map(p => {
       const s = p.subtotal;
@@ -1107,15 +1125,15 @@
           overAmount: 0
         };
       } else {
-        const over = s - perQuota;
-        const sub = subsidyReceived[p.person] || 0;
-        const pay = Math.round(over - sub);
+        const pay = payableOf[p.person];
+        const subsidy = Math.round(subsidyReceived[p.person] || 0);
         return {
           person: p.person, subtotal: s, itemsDisplay: p.itemsDisplay,
           status: pay === 0 ? 'over_covered' : 'over_partial',
           payable: pay,
-          subsidy: Math.round(sub),
-          overAmount: Math.round(over)
+          subsidy,
+          // shown so that 超額 - 補貼 = 應付 always holds in the message
+          overAmount: pay + subsidy
         };
       }
     });
