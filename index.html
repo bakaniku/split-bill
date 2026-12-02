@@ -371,6 +371,17 @@
     color: var(--ink-soft);
   }
 
+  .order-row { padding: 10px 0; border-bottom: 1px dotted var(--ink-faded); }
+  .order-row:last-child { border-bottom: none; }
+  .order-main { display: flex; justify-content: space-between; font-size: 17px; font-weight: 700; }
+  .order-count { font-family: 'JetBrains Mono', monospace; color: var(--accent); }
+  .order-note {
+    display: flex; justify-content: space-between;
+    margin-top: 4px; padding: 4px 10px;
+    background: rgba(240,216,120,0.25);
+    font-size: 14px; font-weight: 600; color: #8a4a10;
+  }
+
   .day-detail {
     margin-top: 4px;
     font-family: 'JetBrains Mono', monospace;
@@ -522,9 +533,17 @@
 ..."></textarea>
     <div style="margin-top: 10px;" class="btn-row">
       <button class="btn" onclick="parseInput()">解析記帳</button>
+      <button class="btn" onclick="buildOrder()" style="background:var(--accent);">整理點餐</button>
       <button class="btn btn-secondary" onclick="loadSample()">載入範例</button>
       <button class="btn btn-secondary" onclick="clearAll()">清空重來</button>
     </div>
+  </section>
+
+  <!-- Order summary -->
+  <section class="section hidden" id="orderSection">
+    <div class="section-label"><span class="num">✎</span>點餐清單</div>
+    <div class="receipt" id="orderView" style="margin-top:0;"></div>
+    <button class="btn" onclick="copyOrder()" style="margin-top:10px;">複製點餐清單</button>
   </section>
 
   <!-- Step 2: Items -->
@@ -620,6 +639,7 @@
   }
 
   function clearAll() {
+    document.getElementById('orderSection').classList.add('hidden');
     document.getElementById('rawInput').value = '';
     document.getElementById('treatContainer').innerHTML = '';
     dayRecords = [];
@@ -1630,6 +1650,80 @@
       input.value = '';
     };
     reader.readAsText(file);
+  }
+
+  // ============ Order summary ============
+  // Counts each item across everyone; bracket text is a custom request, tallied under its item.
+  function summarizeOrder(text) {
+    const items = new Map(); // name -> { count, notes: Map(note -> count) }
+    for (const rawLine of text.split(/\n/)) {
+      const line = rawLine.trim();
+      if (!line || parseDateLine(line)) continue;
+      const m = line.match(/^(.+?)[:：](.+)$/);
+      const body = m ? m[2] : line;
+      for (const token of splitItems(body.trim())) {
+        const name = normalizeName(token);
+        if (!name) continue;
+        if (!items.has(name)) items.set(name, { count: 0, notes: new Map() });
+        const it = items.get(name);
+        it.count += 1;
+        const notes = [...token.matchAll(/[（(]([^）)]*)[）)]/g)]
+          .map(x => x[1].trim()).filter(Boolean).join('・').replace(/[、,，]\s*/g, '・');
+        if (notes) it.notes.set(notes, (it.notes.get(notes) || 0) + 1);
+      }
+    }
+    return [...items.entries()].map(([name, v]) => ({
+      name, count: v.count, notes: [...v.notes.entries()].map(([note, count]) => ({ note, count }))
+    }));
+  }
+
+  function orderText(list) {
+    const total = list.reduce((s, it) => s + it.count, 0);
+    const lines = [`點餐（${list.length} 樣・共 ${total} 份）`];
+    for (const it of list) {
+      lines.push(`${it.name} ×${it.count}`);
+      if (it.notes.length) {
+        lines.push(`　└ ${it.notes.map(n => `${n.note} ×${n.count}`).join('、')}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  function buildOrder() {
+    const list = summarizeOrder(document.getElementById('rawInput').value);
+    if (list.length === 0) {
+      alert('沒讀到任何餐點，請先貼上（每行 "名字：餐點1、餐點2..."）');
+      return;
+    }
+    window._orderText = orderText(list);
+    const total = list.reduce((s, it) => s + it.count, 0);
+    let html = `
+      <div class="receipt-header">
+        <div class="receipt-title">點 餐 清 單</div>
+        <div class="receipt-date">${list.length} 樣・共 ${total} 份</div>
+      </div>
+    `;
+    for (const it of list) {
+      html += `
+        <div class="order-row">
+          <div class="order-main"><span>${esc(it.name)}</span><span class="order-count">×${it.count}</span></div>
+          ${it.notes.map(n => `<div class="order-note"><span>└ ${esc(n.note)}</span><span>×${n.count}</span></div>`).join('')}
+        </div>
+      `;
+    }
+    document.getElementById('orderView').innerHTML = html;
+    document.getElementById('orderSection').classList.remove('hidden');
+    document.getElementById('orderSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function copyOrder() {
+    const text = window._orderText || '';
+    navigator.clipboard.writeText(text).then(() => showToastText('已複製點餐清單')).catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+      showToastText('已複製點餐清單');
+    });
   }
 
   // ============ Store price lists ============
