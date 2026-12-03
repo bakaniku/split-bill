@@ -371,6 +371,13 @@
     color: var(--ink-soft);
   }
 
+  .meal-tabs { display: flex; gap: 8px; margin-bottom: 8px; }
+  .meal-tab {
+    flex: 1; padding: 10px 0;
+    border: 1px solid var(--rule); background: white; border-radius: 2px;
+    font-family: 'Noto Serif TC', serif; font-size: 15px; color: var(--ink); cursor: pointer;
+  }
+  .meal-tab.active { background: var(--ink); color: var(--paper); font-weight: 700; }
   .order-row { padding: 10px 0; border-bottom: 1px dotted var(--ink-faded); }
   .order-row:last-child { border-bottom: none; }
   .order-main { display: flex; justify-content: space-between; font-size: 17px; font-weight: 700; }
@@ -542,6 +549,12 @@
   <!-- Order summary -->
   <section class="section hidden" id="orderSection">
     <div class="section-label"><span class="num">✎</span>點餐清單</div>
+    <div class="meal-tabs">
+      <button class="meal-tab" data-meal="lunch" onclick="setOrderMeal('lunch')">午餐</button>
+      <button class="meal-tab" data-meal="dinner" onclick="setOrderMeal('dinner')">晚餐</button>
+      <button class="meal-tab" data-meal="all" onclick="setOrderMeal('all')">全天</button>
+    </div>
+    <p class="subtitle" style="font-size:12px;margin-bottom:10px;">每人那行用斜線隔開：斜線前是午餐、後面是晚餐，全形「／」半形「/」都可以。</p>
     <div class="receipt" id="orderView" style="margin-top:0;"></div>
     <button class="btn" onclick="copyOrder()" style="margin-top:10px;">複製點餐清單</button>
   </section>
@@ -652,7 +665,9 @@
   }
 
   // ============ Parsing helpers ============
-  function splitItems(s) {
+  function isSlash(ch) { return ch === '/' || ch === '／'; }
+
+  function splitItems(s, slashSeparates = false) {
     const items = [];
     let current = '';
     let depth = 0;
@@ -661,7 +676,7 @@
         depth++; current += ch;
       } else if (ch === ')' || ch === '）') {
         depth--; current += ch;
-      } else if (depth === 0 && (ch === '、' || ch === ',' || ch === '，')) {
+      } else if (depth === 0 && (ch === '、' || ch === ',' || ch === '，' || (slashSeparates && isSlash(ch)))) {
         const t = current.trim();
         if (t) items.push(t);
         current = '';
@@ -771,7 +786,7 @@
         if (!m) continue;
         const person = m[1].trim();
         const itemsRaw = m[2].trim();
-        const tokens = splitItems(itemsRaw);
+        const tokens = splitItems(itemsRaw, true); // lunch/dinner slash is just a separator for billing
 
         if (!peopleMap.has(person)) peopleMap.set(person, []);
         const itemsArr = peopleMap.get(person);
@@ -1654,14 +1669,35 @@
 
   // ============ Order summary ============
   // Counts each item across everyone; bracket text is a custom request, tallied under its item.
-  function summarizeOrder(text) {
+  // Split a person's items at the first slash outside brackets: before = lunch, after = dinner.
+  function splitMeals(body) {
+    let depth = 0;
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i];
+      if (ch === '(' || ch === '（') depth++;
+      else if (ch === ')' || ch === '）') depth--;
+      else if (depth === 0 && isSlash(ch)) {
+        return { lunch: body.slice(0, i), dinner: body.slice(i + 1), hasSlash: true };
+      }
+    }
+    return { lunch: body, dinner: '', hasSlash: false };
+  }
+
+  // meal: 'all' | 'lunch' | 'dinner'
+  function summarizeOrder(text, meal = 'all') {
     const items = new Map(); // name -> { count, notes: Map(note -> count) }
+    let hasSlash = false;
     for (const rawLine of text.split(/\n/)) {
       const line = rawLine.trim();
       if (!line || parseDateLine(line)) continue;
       const m = line.match(/^(.+?)[:：](.+)$/);
       const body = m ? m[2] : line;
-      for (const token of splitItems(body.trim())) {
+      const parts = splitMeals(body.trim());
+      if (parts.hasSlash) hasSlash = true;
+      const chosen = meal === 'lunch' ? parts.lunch
+        : meal === 'dinner' ? parts.dinner
+        : body;
+      for (const token of splitItems(chosen.trim(), true)) {
         const name = normalizeName(token);
         if (!name) continue;
         if (!items.has(name)) items.set(name, { count: 0, notes: new Map() });
@@ -1672,14 +1708,19 @@
         if (notes) it.notes.set(notes, (it.notes.get(notes) || 0) + 1);
       }
     }
-    return [...items.entries()].map(([name, v]) => ({
+    const list = [...items.entries()].map(([name, v]) => ({
       name, count: v.count, notes: [...v.notes.entries()].map(([note, count]) => ({ note, count }))
     }));
+    list.hasSlash = hasSlash;
+    return list;
   }
 
-  function orderText(list) {
+  const MEAL_LABEL = { all: '全天', lunch: '午餐', dinner: '晚餐' };
+  let orderMeal = 'all';
+
+  function orderText(list, meal = 'all') {
     const total = list.reduce((s, it) => s + it.count, 0);
-    const lines = [`點餐（${list.length} 樣・共 ${total} 份）`];
+    const lines = [`${meal === 'all' ? '' : MEAL_LABEL[meal]}點餐（${list.length} 樣・共 ${total} 份）`];
     for (const it of list) {
       lines.push(`${it.name} ×${it.count}`);
       if (it.notes.length) {
@@ -1689,20 +1730,40 @@
     return lines.join('\n');
   }
 
+  // Button entry: pick the default meal (dinner when any slash is present), then render.
   function buildOrder() {
-    const list = summarizeOrder(document.getElementById('rawInput').value);
-    if (list.length === 0) {
+    const text = document.getElementById('rawInput').value;
+    const all = summarizeOrder(text, 'all');
+    if (all.length === 0) {
       alert('沒讀到任何餐點，請先貼上（每行 "名字：餐點1、餐點2..."）');
       return;
     }
-    window._orderText = orderText(list);
+    orderMeal = all.hasSlash ? 'dinner' : 'all';
+    renderOrder();
+    document.getElementById('orderSection').classList.remove('hidden');
+    document.getElementById('orderSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function setOrderMeal(meal) {
+    orderMeal = meal;
+    renderOrder();
+  }
+
+  function renderOrder() {
+    const list = summarizeOrder(document.getElementById('rawInput').value, orderMeal);
+    document.querySelectorAll('.meal-tab').forEach(b =>
+      b.classList.toggle('active', b.dataset.meal === orderMeal));
+    window._orderText = orderText(list, orderMeal);
     const total = list.reduce((s, it) => s + it.count, 0);
     let html = `
       <div class="receipt-header">
-        <div class="receipt-title">點 餐 清 單</div>
+        <div class="receipt-title">${orderMeal === 'all' ? '' : MEAL_LABEL[orderMeal] + ' '}點 餐 清 單</div>
         <div class="receipt-date">${list.length} 樣・共 ${total} 份</div>
       </div>
     `;
+    if (list.length === 0) {
+      html += `<div class="empty-hint">${orderMeal === 'dinner' ? '沒有人在斜線後面點晚餐' : '沒有餐點'}</div>`;
+    }
     for (const it of list) {
       html += `
         <div class="order-row">
@@ -1712,8 +1773,6 @@
       `;
     }
     document.getElementById('orderView').innerHTML = html;
-    document.getElementById('orderSection').classList.remove('hidden');
-    document.getElementById('orderSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function copyOrder() {
